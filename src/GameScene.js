@@ -4,6 +4,7 @@ import * as R from './rules.js';
 import { parseLevel } from './level.js';
 import { world } from './World3D.js';
 import { sound } from './Sound.js';
+import { session } from './Tutorial.js';
 
 const T = C.tile, E = C.enemy, U = C.ui, COL = C.colors;
 const center = (col, row) => ({ x: (col + 0.5) * T, y: (row + 0.5) * T });
@@ -402,7 +403,7 @@ export class GameScene extends Phaser.Scene {
     const k = this.keys;
     if (Phaser.Input.Keyboard.JustDown(k.R)) { this.scene.restart({}); return; }
     const dt = Math.min(delta / 1000, C.maxDt);
-    if (!this.done && !this.over) this.step(dt, k);
+    if (!this.done && !this.over && session.started) this.step(dt, k);   // до старта мир стоит под вступительным экраном
     if (!this.over) world.sync(this, this.done ? 0 : dt);
     if (!this.over) sound.sync(this);
   }

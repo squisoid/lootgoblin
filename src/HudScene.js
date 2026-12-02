@@ -1,8 +1,9 @@
 // HUD поверх игрового поля: плашка с жизнями, счётом, весом и рывком, слот бонуса, активные бонусы,
-// всплывающие сообщения и экран финиша. Только читает состояние GameScene.
+// всплывающие сообщения, подсказки, вступительный экран и экран финиша. Только читает состояние GameScene.
 import { config as C } from './config.js';
 import * as R from './rules.js';
 import { world } from './World3D.js';
+import { session, intro, tips } from './Tutorial.js';
 
 const U = C.ui, H = U.hud, B = H.bar;
 const viewW = C.screen.width - C.screen.panelWidth;
@@ -64,9 +65,87 @@ export class HudScene extends Phaser.Scene {
     this.toastText = this.add.text(0, 0, '', font(H.toastSize)).setOrigin(0.5);
     this.toastBox = this.add.container(viewW / 2, U.toastY, [this.toastBg, this.toastText]).setAlpha(0);
 
+    // карточка подсказки внизу игрового поля
+    const P = H.tip;
+    this.tipBg = this.add.graphics();
+    this.tipIcon = this.add.text(0, 0, '?', font(P.icon, H.gold)).setOrigin(0.5);
+    this.tipText = this.add.text(0, 0, '', { ...font(P.size, H.text, 'normal'), wordWrap: { width: P.wrap } }).setOrigin(0, 0.5);
+    this.tipBox = this.add.container(viewW / 2, P.y, [this.tipBg, this.tipIcon, this.tipText]).setAlpha(0);
+    this.tipQueue = [];
+    this.tipUntil = 0;
+
     this.shown = { lives: C.lives, score: 0 };
     this.ended = false;
     if (data?.note) this.toast(data.note, H.bad);
+    if (!session.started) this.showIntro();
+  }
+
+  // вступительный экран поверх всего, включая мешок. Мир под ним стоит, пока игрок не нажмёт клавишу или не кликнет
+  showIntro() {
+    const I = H.intro, W = C.screen.width, Hh = C.screen.height;
+    const shade = this.add.rectangle(0, 0, W, Hh, 0x000000, I.dim).setOrigin(0);
+    const parts = [];
+    let y = 0;
+    const add = (obj, gap) => { obj.setY(y + obj.height * obj.originY); y += obj.height + gap; parts.push(obj); return obj; };
+    add(this.add.text(0, 0, intro.title, font(I.title, H.gold)).setOrigin(0.5, 0), 2);
+    add(this.add.text(0, 0, intro.subtitle, font(I.subtitle, H.text, 'normal')).setOrigin(0.5, 0), I.ruleGap * 2);
+    const left = -I.wrap / 2;
+    for (const [icon, text] of intro.rules) {
+      const line = this.add.text(left + I.icon + 10, 0, text, { ...font(I.rule, H.text, 'normal'), wordWrap: { width: I.wrap - I.icon - 10 } }).setOrigin(0, 0);
+      add(line, I.ruleGap);
+      parts.push(this.add.text(left + I.icon / 2, line.y + I.rule * 0.65, icon, font(I.icon * 0.75, H.gold)).setOrigin(0.5));
+    }
+    y += I.ruleGap;
+    add(this.add.text(0, 0, intro.controls, font(I.controls, H.dim, 'normal')).setOrigin(0.5, 0), I.ruleGap * 2);
+    const start = add(this.add.text(0, 0, intro.start, font(I.subtitle, H.gold)).setOrigin(0.5, 0), 0);
+    this.tweens.add({ targets: start, alpha: 0.35, duration: H.end.blink, yoyo: true, repeat: -1 });
+
+    const pad = I.ruleGap * 3, h = y + pad * 2, bg = this.add.graphics();
+    plate(bg, -I.w / 2, -pad, I.w, h);
+    const box = this.add.container(W / 2, (Hh - h) / 2 + pad, [bg, ...parts]);
+
+    const go = () => {
+      if (session.started) return;
+      session.started = true;
+      this.scene.get('game').input.keyboard.resetKeys();   // клавиша старта не должна сработать как рывок или бонус
+      this.tweens.add({ targets: [box, shade], alpha: 0, duration: I.fade, onComplete: () => { box.destroy(); shade.destroy(); } });
+    };
+    this.input.keyboard.once('keydown', go);
+    this.input.once('pointerdown', go);
+  }
+
+  // подсказки: каждая один раз за сессию, по очереди, когда механика впервые становится важна
+  updateTips(g) {
+    const P = H.tip, now = this.time.now, gc = g.goblin.body.center, T = C.tile;
+    const near = (kind, tiles) => {
+      const c0 = Math.floor(gc.x / T), r0 = Math.floor(gc.y / T), n = Math.ceil(tiles);
+      for (let r = r0 - n; r <= r0 + n; r++) for (let c = c0 - n; c <= c0 + n; c++) {
+        if (g.kindAt(c, r) === kind && Math.hypot((c + 0.5) * T - gc.x, (r + 0.5) * T - gc.y) <= tiles * T) return true;
+      }
+      return false;
+    };
+    for (const tip of tips) {
+      if (session.seen.has(tip.id) || !tip.when(g, near)) continue;
+      session.seen.add(tip.id);
+      this.tipQueue.push(typeof tip.text === 'function' ? tip.text(g) : tip.text);
+    }
+    if (now < this.tipUntil || !this.tipQueue.length) return;
+    this.showTip(this.tipQueue.shift());
+    this.tipUntil = now + (P.time + P.gap) * 1000;
+  }
+
+  showTip(text) {
+    const P = H.tip;
+    this.tipText.setText(text);
+    const w = P.icon + this.tipText.width + P.pad * 3, h = Math.max(P.icon, this.tipText.height) + P.pad * 2;
+    this.tipIcon.setX(-w / 2 + P.pad + P.icon / 2);
+    this.tipText.setX(-w / 2 + P.pad * 2 + P.icon);
+    this.tipBg.clear();
+    plate(this.tipBg, -w / 2, -h / 2, w, h, H.gold);
+    this.tweens.killTweensOf(this.tipBox);
+    this.tipBox.setAlpha(0).setY(P.y + H.toastRise);
+    this.tweens.add({ targets: this.tipBox, alpha: 1, y: P.y, duration: H.toastIn, ease: 'Back.Out' });
+    this.tweens.add({ targets: this.tipBox, alpha: 0, delay: P.time * 1000, duration: H.toastOut });
   }
 
   toast(text, edge = H.edge) {
@@ -106,6 +185,7 @@ export class HudScene extends Phaser.Scene {
     }
     const g = this.scene.get('game');
     if (!g.tot) return;
+    if (session.started && !g.done) this.updateTips(g);
     const { x, y, w, inset } = H, left = x + inset, barW = w - inset * 2;
 
     // жизни и счёт

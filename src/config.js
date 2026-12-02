@@ -126,6 +126,8 @@ export const config = {
       effect: { w: 170, h: 24, gap: 6 },
       pop: 1.7, popTime: 350,
       toastSize: 18, toastPad: 16, toastRise: 16, toastIn: 220, toastOut: 300, bad: 0xd9534f, good: 0x6fbf73,
+      intro: { w: 720, title: 56, subtitle: 18, rule: 16, ruleGap: 14, icon: 26, wrap: 600, controls: 14, dim: 0.7, fade: 300 },
+      tip: { y: 640, wrap: 540, size: 15, pad: 14, icon: 28, time: 7, gap: 0.6 },   // y снизу игрового поля; time и gap в секундах
       end: { w: 460, h: 330, dim: 0.55, title: 42, star: 64, starGap: 96, starDelay: 300, count: 900, line: 17, blink: 600 },
     },
   },
