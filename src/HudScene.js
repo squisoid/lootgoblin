@@ -4,6 +4,7 @@ import { config as C } from './config.js';
 import * as R from './rules.js';
 import { world } from './World3D.js';
 import { session, intro, tips } from './Tutorial.js';
+import { touch } from './Touch.js';
 
 const U = C.ui, H = U.hud, B = H.bar;
 const viewW = C.screen.width - C.screen.panelWidth;
@@ -56,9 +57,9 @@ export class HudScene extends Phaser.Scene {
     this.effects = this.add.graphics();
     this.effectText = ['strength', 'speed'].map(() => this.add.text(0, 0, '', font(H.small, H.text)).setOrigin(0, 0.5));
 
-    this.fps = this.add.text(viewW - U.pad, U.pad, '', { ...U.font, align: 'right', wordWrap: { width: U.fpsWidth } }).setOrigin(1, 0);
+    this.fps = this.add.text(viewW - U.pad, touch.on ? U.pad + C.touch.restart.r * 2 + U.pad : U.pad, '', { ...U.font, align: 'right', wordWrap: { width: U.fpsWidth } }).setOrigin(1, 0);
     this.fpsAt = 0;
-    this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · M звук · R заново',
+    if (!touch.on) this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · M звук · R заново',
       font(H.small, H.dim, 'normal')).setOrigin(0, 1);
 
     this.toastBg = this.add.graphics();
@@ -107,6 +108,7 @@ export class HudScene extends Phaser.Scene {
     const go = () => {
       if (session.started) return;
       session.started = true;
+      touch.reset();
       this.scene.get('game').input.keyboard.resetKeys();   // клавиша старта не должна сработать как рывок или бонус
       this.tweens.add({ targets: [box, shade], alpha: 0, duration: I.fade, onComplete: () => { box.destroy(); shade.destroy(); } });
     };
@@ -267,7 +269,7 @@ export class HudScene extends Phaser.Scene {
     const next = n < C.stars.length ? `До ${n + 1}-й звезды не хватило ${C.stars[n] - value}` : 'Все звёзды!';
     const info = this.add.text(0, top + 250, [`Вынесено предметов: ${g.bag.length} · вес ${g.tot.weight}`, next],
       { ...font(E.line, H.dim, 'normal'), align: 'center' }).setOrigin(0.5, 0);
-    const again = this.add.text(0, E.h / 2 - 22, 'R — заново', font(E.line, H.gold)).setOrigin(0.5);
+    const again = this.add.text(0, E.h / 2 - 22, touch.on ? 'Тапни — заново' : 'R — заново', font(E.line, H.gold)).setOrigin(0.5);
     this.tweens.add({ targets: again, alpha: 0.35, duration: E.blink, yoyo: true, repeat: -1 });
 
     const box = this.add.container(viewW / 2, C.screen.height / 2, [bg, title, ...stars, score, info, again]).setAlpha(0).setScale(0.9);

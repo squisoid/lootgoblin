@@ -34,8 +34,9 @@ export class BagScene extends Phaser.Scene {
       this.add.text(this.inner.right - 6, this.inner.bottom - this.contourHeight(s) - 3, `${s.id} ≤ ${s.maxVolume}`, font(H.small - 2, B.stageColor[s.id], 'normal')).setOrigin(1, 1));
 
     this.input.on('pointerdown', this.grab, this);
-    this.input.on('pointerup', p => this.release(p.x < this.left), this);
-    this.input.on('pointerupoutside', () => this.release(true), this);
+    // при мультитаче отпускать и вести предмет должен тот же палец, что его схватил
+    this.input.on('pointerup', p => p === this.dragBy && this.release(p.x < this.left), this);
+    this.input.on('pointerupoutside', p => p === this.dragBy && this.release(true), this);
   }
 
   // мешковина: скруглённое дно, клетка плетения, пунктир шва и верёвка по горловине
@@ -96,6 +97,7 @@ export class BagScene extends Phaser.Scene {
     if (!hit) return;
     // схваченный предмет не толкает кучу и свободно проходит сквозь стенку мешка
     this.drag = hit;
+    this.dragBy = p;
     hit.go.setSensor(true).setIgnoreGravity(true).setDepth(2);
     hit.label.setDepth(3);
   }
@@ -118,7 +120,7 @@ export class BagScene extends Phaser.Scene {
   update() {
     const game = this.scene.get('game');
     if (this.drag) {
-      const p = this.input.activePointer;
+      const p = this.dragBy;
       this.drag.go.setPosition(p.x, p.y).setVelocity(0, 0).setAngularVelocity(0);
     }
     for (const e of this.items.values()) e.label.setPosition(e.go.x, e.go.y);

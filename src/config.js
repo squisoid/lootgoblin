@@ -9,15 +9,16 @@ export const config = {
   debugKeys: true,     // клавиши 1-4 кладут бонус в слот (на карте бонусов только два)
 
   // гоблин
-  baseSpeed: 200,
+  baseSpeed: 240,
   baseDashDist: 160,
   minSpeedFactor: 0.4,
   weightCap: 25,
-  dash: { duration: 0.15, cooldown: 1.5, invuln: 0.2, epsilon: 0.5 },
+  dash: { duration: 0.15, cooldown: 1, invuln: 0.2, epsilon: 0.5 },
   lives: 3,
   hitInvuln: 1.5,
   knockback: 40,
   knockbackStep: 8,
+  hitStop: 0.12,       // при ударе мир замирает на мгновение, чтобы удар чувствовался
   fallPause: 0.7,      // после падения гоблин стоит: иначе с зажатой клавишей сразу падает снова
 
   // мешок: стадии объёма по возрастанию
@@ -66,8 +67,8 @@ export const config = {
   },
   greedyMinValue,
   enemies: {
-    guard: { name: 'Страж', speed: 120, minValue: 0, carry: 1, knock: 2, crawls: false, color: 0x8f3030 },
-    runner: { name: 'Шустрик', speed: 230, minValue: greedyMinValue, carry: 2, knock: 2, crawls: true, color: 0x7040a0 },
+    guard: { name: 'Страж', speed: 140, minValue: 0, carry: 1, knock: 2, crawls: false, color: 0x8f3030 },
+    runner: { name: 'Шустрик', speed: 255, minValue: greedyMinValue, carry: 2, knock: 2, crawls: true, color: 0x7040a0 },
   },
   noiseRadius: 180,
 
@@ -96,6 +97,16 @@ export const config = {
     // вид мешковины на панели
     sack: { top: 96, border: 8, neck: 6, radius: 34, fill: 0x3d2e1f, weave: 0x6b5236, weaveAlpha: 0.25, weaveStep: 9,
       stitch: 0xb08a5a, stitchInset: 5, dash: 6, rope: 0x9c7a48, ropeH: 8, headerH: 60, badge: 34 },
+  },
+
+  // сенсорное управление: включается на телефонах (pointer: coarse) или с ?touch в адресе
+  touch: {
+    stick: { x: 130, y: 600, r: 70, knob: 32, dead: 0.25, zone: 0.55 },   // zone: доля ширины поля слева, где палец хватает джойстик
+    dash: { x: 895, y: 625, r: 58, icon: '»' },
+    bonus: { x: 905, y: 495, r: 42, icon: 'E' },
+    restart: { x: 940, y: 40, r: 26, icon: '↻' },
+    fill: 0x14100c, fillAlpha: 0.45, pressAlpha: 0.75, line: 3, iconSize: 0.7,
+    endDelay: 900,   // мс: тап по экрану финиша перезапускает уровень не раньше, чем доиграет анимация
   },
 
   ui: {
@@ -264,6 +275,13 @@ export const config = {
       window: 2,      // секунд на один замер FPS
       minFps: 45,
     },
+    // сочность: тряска камеры, всплывающие надписи, растяжение в рывке. Время в секундах, расстояния в тайлах
+    juice: {
+      hitShake: 0.25, fallShake: 0.35, shakeDecay: 9, shakeMin: 0.005,
+      floatY: 0.2, floatRise: 0.9, floatLife: 1.1, floatPop: 1.8, popTime: 0.2,
+      gainColor: 0xffd040, lossColor: 0xff5050, alertColor: 0xff4030, searchColor: 0xffc040, alertY: 1.4, alertSize: 1.6,
+      stretch: 0.35, squash: 0.25, landTime: 0.18, bagPop: 0.25,
+    },
     fx: {
       max: 400, gravity: 9, floorDamp: 0.5,
       dust: { n: 14, color: 0x9a9080, speed: 1.6, up: 0.8, size: 0.09, life: 0.5, gravity: 1 },
@@ -271,6 +289,7 @@ export const config = {
       shards: { n: 18, speed: 2.5, up: 3, size: 0.1, life: 0.9 },
       sparkle: { n: 8, speed: 0.6, up: 2.5, size: 0.06, life: 0.5, gravity: 0 },
       splash: { n: 16, speed: 1.5, up: 2.5, size: 0.08, life: 0.6 },
+      trail: { n: 2, speed: 0.3, up: 0.4, size: 0.08, life: 0.35, gravity: 0 },
       rubble: { n: 10, color: 0x7a5a3a, speed: 1, up: 1, size: 0.12, life: 1.2, floor: false },
     },
   },

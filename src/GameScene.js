@@ -5,6 +5,7 @@ import { parseLevel } from './level.js';
 import { world } from './World3D.js';
 import { sound } from './Sound.js';
 import { session } from './Tutorial.js';
+import { touch } from './Touch.js';
 
 const T = C.tile, E = C.enemy, U = C.ui, COL = C.colors;
 const center = (col, row) => ({ x: (col + 0.5) * T, y: (row + 0.5) * T });
@@ -57,6 +58,8 @@ export class GameScene extends Phaser.Scene {
     // launch перезапускает уже идущую сцену: мешок и HUD обнуляются вместе с уровнем
     this.scene.launch('bag', {});
     this.scene.launch('hud', { note: data?.note });
+    if (touch.on) this.scene.launch('touch', {});
+    touch.reset();
   }
 
   // ---------- карта ----------
@@ -149,12 +152,13 @@ export class GameScene extends Phaser.Scene {
   moveGoblin() {
     // g = центр тела, а не зона: позиция зоны отстаёт от физики на шаг, и рывок выходил длиннее
     const k = this.keys, body = this.goblin.body, g = body.center, fps = this.physics.world.fps;
-    const ix = k.D.isDown - k.A.isDown, iy = k.S.isDown - k.W.isDown;
+    let ix = k.D.isDown - k.A.isDown, iy = k.S.isDown - k.W.isDown;
+    if (!ix && !iy) { ix = touch.x; iy = touch.y; }   // джойстик, если клавиши не нажаты
     if (ix || iy) this.facing = Math.atan2(iy, ix);
     const strong = this.t < this.strongUntil, fast = this.t < this.fastUntil, w = this.tot.weight;
     this.k = R.speedFactor(w, strong);
 
-    const wantDash = Phaser.Input.Keyboard.JustDown(k.SPACE);
+    const wantDash = Phaser.Input.Keyboard.JustDown(k.SPACE) || touch.take('dash');
     if (this.t < this.frozenUntil) { body.setVelocity(0, 0); return; }
     if (wantDash && !this.dash && (fast || this.t >= this.dashReadyAt)) {
       this.dash = { x: g.x, y: g.y, dir: this.facing, dist: R.dashDist(w, strong), until: this.t + C.dash.duration + 2 / fps };
@@ -190,6 +194,7 @@ export class GameScene extends Phaser.Scene {
     let kind = this.kindAt(c, r);
     if (kind === 'exit') {
       this.done = true;
+      this.doneAt = this.time.now;
       body.setVelocity(0, 0);
       return;
     }
@@ -233,6 +238,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.dash = null;
     this.invulnUntil = this.t + C.hitInvuln;
+    this.hitStop = C.hitStop;
     this.loseLife(`${e.def.name} отобрал последнюю жизнь. Уровень заново`);
   }
 
@@ -401,9 +407,10 @@ export class GameScene extends Phaser.Scene {
 
   update(_time, delta) {
     const k = this.keys;
-    if (Phaser.Input.Keyboard.JustDown(k.R)) { this.scene.restart({}); return; }
-    const dt = Math.min(delta / 1000, C.maxDt);
-    if (!this.done && !this.over && session.started) this.step(dt, k);   // до старта мир стоит под вступительным экраном
+    if (Phaser.Input.Keyboard.JustDown(k.R) || touch.take('restart')) { this.scene.restart({}); return; }
+    let dt = Math.min(delta / 1000, C.maxDt);
+    if (this.hitStop > 0) { this.hitStop -= dt; dt = 0; }   // стоп-кадр после удара
+    if (!this.done && !this.over && session.started && dt > 0) this.step(dt, k);   // до старта мир стоит под вступительным экраном
     if (!this.over) world.sync(this, this.done ? 0 : dt);
     if (!this.over) sound.sync(this);
   }
@@ -421,7 +428,7 @@ export class GameScene extends Phaser.Scene {
     if (this.over || this.done) return;
     this.collect();
     if (C.debugKeys) ['ONE', 'TWO', 'THREE', 'FOUR'].forEach((key, i) => { if (justDown(k[key])) this.slot = Object.keys(C.bonus)[i]; });
-    if (justDown(k.E)) this.useBonus();
+    if (justDown(k.E) || touch.take('bonus')) this.useBonus();
     for (const e of this.enemies) { this.updateEnemy(e, dt); if (this.over) return; }
     this.puddles = this.puddles.filter(p => p.until > this.t);
   }

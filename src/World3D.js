@@ -11,7 +11,7 @@ import * as R from './rules.js';
 import * as Chars from './Characters.js';
 import { buildLoot } from './Loot.js';
 
-const T = C.tile, V = C.view3d, FX = V.fx, Q = V.quality, E = C.enemy, U = C.ui, COL = C.colors;
+const T = C.tile, V = C.view3d, FX = V.fx, J = V.juice, Q = V.quality, E = C.enemy, U = C.ui, COL = C.colors;
 const viewW = C.screen.width - C.screen.panelWidth;
 const u = px => px / T;
 const flat = mesh => { mesh.rotation.x = -Math.PI / 2; return mesh; };   // плоская фигура ложится на пол
@@ -148,8 +148,9 @@ const lootMats = Object.fromEntries(Object.entries(C.loot).map(([type, d]) => [t
 const lootSize = def => u(U.lootSize) * def.volume ** V.lootGrow * V.lootModel;
 
 const labels = new Map();
-function label(text) {
-  if (!labels.has(text)) {
+function label(text, color = '#fff') {
+  const key = `${text}|${color}`;
+  if (!labels.has(key)) {
     const canvas = document.createElement('canvas');
     canvas.width = V.labelPx * text.length;
     canvas.height = V.labelPx;
@@ -159,12 +160,12 @@ function label(text) {
     ctx.textBaseline = 'middle';
     ctx.lineWidth = V.labelPx / 8;
     ctx.strokeStyle = '#000';
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = color;
     ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
     ctx.fillText(text, canvas.width / 2, canvas.height / 2);
-    labels.set(text, new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthWrite: false }));
+    labels.set(key, new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthWrite: false, toneMapped: false }));   // цвет надписи как задан, без тонмаппинга
   }
-  const sprite = new THREE.Sprite(labels.get(text));
+  const sprite = new THREE.Sprite(labels.get(key));
   sprite.scale.set(V.labelSize * text.length, V.labelSize, 1);
   return sprite;
 }
@@ -271,7 +272,10 @@ export class World3D {
     this.scene.add(this.level, this.dyn);
     Object.assign(this, { items: new Map(), pickups: new Map(), puddles: new Map(), bridges: [], gates: new Map(), torches: [] });
     this.time = 0;
-    this.prev = { lives: g.lives, dash: false, bag: new Set(), stun: new Map() };
+    this.prev = { lives: g.lives, dash: false, bag: new Set(), stun: new Map(), state: new Map() };
+    for (const f of this.floaters ?? []) f.sprite.material.dispose();
+    this.floaters = [];
+    this.shakeAmp = 0;
     this.buildLevel(g);
 
     // луна светит на всю карту сразу: тени не надо двигать за гоблином
@@ -395,7 +399,7 @@ export class World3D {
     rig.add(back, front);
     group.add(rig, lantern);
     this.dyn.add(group);
-    return { group, rig, model, ghost, bag, xBag, skin, stuck, stuckMap: new Map(), bagR: V.bag.min, phase: 0 };
+    return { group, rig, model, ghost, bag, xBag, skin, stuck, stuckMap: new Map(), bagR: V.bag.min, phase: 0, pop: 0, land: 0 };
   }
 
   buildEnemy(e) {
@@ -470,18 +474,59 @@ export class World3D {
     this.particles.instanceMatrix.needsUpdate = true;
   }
 
+  shake(amp) { this.shakeAmp = Math.max(this.shakeAmp, amp); }
+
+  // всплывающая надпись: выскакивает крупной, всплывает и гаснет
+  floater(text, color, x, y, z, size = 1) {
+    const sprite = label(text, hex(color));
+    sprite.material = sprite.material.clone();   // своя прозрачность у каждой надписи
+    sprite.position.set(x, y, z);
+    sprite.renderOrder = 3;
+    this.dyn.add(sprite);
+    this.floaters.push({ sprite, age: 0, y, base: sprite.scale.clone().multiplyScalar(size) });
+  }
+
+  stepFloaters(dt) {
+    this.floaters = this.floaters.filter(f => {
+      f.age += dt;
+      const k = f.age / J.floatLife;
+      if (k >= 1) { this.dyn.remove(f.sprite); f.sprite.material.dispose(); return false; }
+      f.sprite.position.y = f.y + J.floatRise * (1 - (1 - k) ** 2);
+      f.sprite.scale.copy(f.base).multiplyScalar(1 + (J.floatPop - 1) * Math.max(0, 1 - f.age / J.popTime));
+      f.sprite.material.opacity = Math.min(1, (1 - k) * 2);
+      return true;
+    });
+  }
+
   // события: что изменилось с прошлого кадра
   detectEvents(g, gx, gz) {
     const prev = this.prev;
-    if (g.lives < prev.lives) this.spawn(gx, V.goblinHeight / 2, gz, FX.sparks);
+    if (g.lives < prev.lives) {
+      this.spawn(gx, V.goblinHeight / 2, gz, FX.sparks);
+      this.shake(g.frozenUntil > g.t ? J.fallShake : J.hitShake);
+      const lost = [...prev.bag].filter(it => !g.bag.includes(it)).reduce((sum, it) => sum + it.def.value, 0);
+      if (lost) this.floater(`−${lost}`, J.lossColor, gx, V.goblinHeight + J.floatY, gz);
+    }
+    if (prev.dash && !g.dash) this.goblin.land = 1;
     if (g.dash && !prev.dash) this.spawn(gx, V.groundY, gz, FX.dust);
-    for (const it of g.bag) if (!prev.bag.has(it)) this.spawn(gx, V.goblinHeight, gz, FX.sparkle, it.def.color);
+    for (const it of g.bag) {
+      if (prev.bag.has(it)) continue;
+      this.spawn(gx, V.goblinHeight, gz, FX.sparkle, it.def.color);
+      this.floater(`+${it.def.value}`, J.gainColor, gx, V.goblinHeight + J.floatY, gz);
+      this.goblin.pop = 1;
+    }
     for (const it of prev.bag) {
       if (it.def.fragile && !g.bag.includes(it) && !g.items.includes(it)) this.spawn(gx, V.goblinHeight, gz, FX.shards, it.def.color);
     }
     for (const e of g.enemies) {
       if (e.stunUntil > (prev.stun.get(e) ?? 0) && e.stunUntil > g.t) this.spawn(u(e.x), V.groundY, u(e.y), FX.splash, COL.puddle);
       prev.stun.set(e, e.stunUntil);
+      // «!» — заметил, «?» — потерял и ищет
+      const was = prev.state.get(e);
+      if (was && was !== e.state && (e.state === 'chase' || e.state === 'search')) {
+        this.floater(e.state === 'chase' ? '!' : '?', e.state === 'chase' ? J.alertColor : J.searchColor, u(e.x), J.alertY, u(e.y), J.alertSize);
+      }
+      prev.state.set(e, e.state);
     }
     Object.assign(prev, { lives: g.lives, dash: Boolean(g.dash), bag: new Set(g.bag) });
   }
@@ -556,6 +601,8 @@ export class World3D {
     });
 
     this.stepParticles(dt);
+    this.stepFloaters(dt);
+    if (g.dash) this.spawn(gx, V.goblinHeight / 2, gz, FX.trail, COL.goblin);
     this.follow(gx, gz, dt);
     this.syncTorches();
     this.adaptQuality();
@@ -579,6 +626,10 @@ export class World3D {
 
     gob.group.position.set(gx, 0, gz);
     gob.group.rotation.y = -g.facing;
+    gob.land = Math.max(0, gob.land - dt / J.landTime);
+    gob.pop = Math.max(0, gob.pop - dt / J.popTime);
+    const st = g.dash ? J.stretch : -J.squash * gob.land;   // вперёд вытягивается, по высоте сжимается
+    rig.scale.set(1 + st, 1 - st * 0.7, 1 - st * 0.4);
     gob.group.visible = !(t < g.invulnUntil && Math.floor(t / U.blink) % 2);
     for (const ch of [gob.model, gob.ghost]) Chars.pose(ch, { phase: gob.phase, move: Math.min(1, speed / W.fullSpeed) });
     gob.skin.emissive.set(t < g.strongUntil ? COL.strong : t < g.fastUntil ? COL.fast : 0).multiplyScalar(V.glow);
@@ -586,7 +637,7 @@ export class World3D {
     // мешок растёт плавно по объёму, хитбокс при этом меняется ступенькой по стадии
     const B = V.bag, target = B.min + B.perVolume * Math.sqrt(g.tot.volume);
     gob.bagR += (target - gob.bagR) * Math.min(1, dt * B.grow);
-    const br = gob.bagR, cx = -Chars.goblinBack - br * B.behind, cy = br + B.lift;
+    const br = gob.bagR * (1 + J.bagPop * gob.pop), cx = -Chars.goblinBack - br * B.behind, cy = br + B.lift;
     for (const m of [gob.bag, gob.xBag]) { m.scale.setScalar(br); m.position.set(cx, cy, 0); }
 
     // из мешка торчат последние крупные предметы: видно, что внутри
@@ -725,6 +776,12 @@ export class World3D {
     f.lerp(tmp.p.set(x, 0, z), dt ? 1 - Math.exp(-V.follow * dt) : 1);
     this.camera.position.set(f.x + V.camOffset.x, V.camOffset.y, f.z + V.camOffset.z);
     this.camera.lookAt(f);
+    // тряска: случайный сдвиг после того, как камера навелась, гаснет по экспоненте
+    if (this.shakeAmp > J.shakeMin) {
+      this.camera.position.x += (Math.random() * 2 - 1) * this.shakeAmp;
+      this.camera.position.z += (Math.random() * 2 - 1) * this.shakeAmp;
+      this.shakeAmp *= Math.exp(-J.shakeDecay * dt);
+    }
   }
 
   // canvas Three лежит под прозрачным canvas Phaser и повторяет его размер слева от панели мешка

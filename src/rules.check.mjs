@@ -8,15 +8,15 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
 // скорость и рывок от веса
 near(R.speedFactor(0), 1);
-near(R.speed(0), 200);
+near(R.speed(0), 240);
 near(R.speedFactor(14), 0.44);
-near(R.speed(14), 88);
+near(R.speed(14), 240 * 0.44);
 near(R.speedFactor(25), 0.4);
 near(R.speedFactor(100), 0.4);
 near(R.dashDist(0), 160);
 near(R.dashDist(15), 64);
 near(R.speedFactor(100, true), 1);                       // супер-сила
-near(R.speed(0, false, true), 200 * C.bonus.speed.factor);
+near(R.speed(0, false, true), 240 * C.bonus.speed.factor);
 
 // стадия от объёма и проходимость
 assert.deepEqual([0, 5, 6, 10, 11, 28].map(R.stage), ['S', 'S', 'M', 'M', 'L', 'L']);

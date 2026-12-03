@@ -2,13 +2,20 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>LootGoblin: прототип</title>
   <link rel="icon" href="data:,">
   <style>
     html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
     #world { position: fixed; z-index: 0; }                     /* 3D-мир Three.js */
     canvas:not(#world) { position: relative; z-index: 1; }      /* Phaser поверх: мешок, HUD, ввод */
+    /* телефон: без зума, выделения и подсветки тапа; в портрете просим повернуть */
+    body.touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+    #rotate { display: none; }
+    @media (orientation: portrait) {
+      body.touch #rotate { display: flex; position: fixed; inset: 0; z-index: 9; align-items: center; justify-content: center; text-align: center;
+        background: #111; color: #f0c860; font: bold 22px "Segoe UI", sans-serif; padding: 24px; }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <script type="importmap">
@@ -19,6 +26,7 @@
   </script>
 </head>
 <body>
+  <div id="rotate">Поверни телефон горизонтально ↻</div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
