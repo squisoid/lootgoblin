@@ -216,7 +216,11 @@ export const config = {
       grow: 6, lift: 0.05, behind: 0.6,
       maxItems: 8, itemScale: 0.7, sink: 0.8, tilt0: 0.25, tiltStep: 0.17,
     },
-    walk: { fullSpeed: 1.5, stride: 9, lean: 0.35, roll: 0.12, bob: 0.06, wobble: 0.08, wobbleFreq: 9, smooth: 12 },
+    walk: { fullSpeed: 1.5, stride: 9, lean: 0.35, roll: 0.12, bob: 0.06, wobble: 0.08, wobbleFreq: 9, smooth: 12,
+      idleBelow: 0.1, heavyAbove: 0.6, clipSpeed: { run: 1.1, heavy: 1 } },   // выбор клипа: стоит, бежит, тащится под грузом
+    gltfHeight: 0.85,     // рост модели гоблина из файла, как у гоблина из примитивов
+    gltfBright: 1.2,      // множитель цвета текстуры гоблина
+    clipFade: 0.15,       // с, переход между клипами анимации
     dash: { step: 6, dots: 7, dot: 0.09, ring: 0.25, ok: 0x6fdf73, bad: 0xff4040, opacity: 0.85 },
     bridge: { sag: 0.18, strongSag: 0.3, spread: 2.5, shake: 0.03, spin: 3 },
 

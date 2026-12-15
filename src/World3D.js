@@ -6,6 +6,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { config as C } from './config.js';
 import * as R from './rules.js';
 import * as Chars from './Characters.js';
@@ -132,6 +134,44 @@ const charMats = {
   star: new THREE.MeshBasicMaterial({ color: new THREE.Color(CH.eye).multiplyScalar(V.char.eyeBoost) }),
 };
 const ownMaterial = (ch, material) => ch.root.traverse(o => { if (o.material === material) o.userData.own = true; });
+
+// гоблин из Meshy со скелетом Mixamo, клипы idle/run/heavy/hit добавлены в Blender (tools/goblin_meshy.py).
+// Файла нет или не загрузился: остаётся гоблин из примитивов
+const goblinGltf = await new GLTFLoader().loadAsync('assets/goblin.glb').catch(() => null);
+let gltfMap = null, gltfHeight = 1;
+if (goblinGltf) {
+  goblinGltf.scene.traverse(o => { if (o.isMesh) gltfMap ??= o.material.map; });
+  gltfHeight = new THREE.Box3().setFromObject(goblinGltf.scene).getSize(new THREE.Vector3()).y;
+}
+// материал с текстурой модели; свой у каждого гоблина: кожа светится под бонусами
+const gltfSkin = () => new THREE.MeshLambertMaterial({ map: gltfMap, color: new THREE.Color().setScalar(V.gltfBright) });
+// material: один материал на всё (рентген), иначе skin
+function goblinFromGltf(skin, material) {
+  const inner = cloneSkinned(goblinGltf.scene), root = new THREE.Group();
+  inner.rotation.y = Math.PI / 2;   // в Blender смотрит вперёд по -Y, в glTF это +z, в игре вперёд +x
+  inner.scale.setScalar(V.gltfHeight / gltfHeight);
+  inner.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.frustumCulled = false;   // рамка скелета не пересчитывается по анимации, а гоблин всегда в кадре
+    o.material = material ?? skin;
+  });
+  root.add(inner);
+  const mixer = new THREE.AnimationMixer(inner);
+  const actions = Object.fromEntries(goblinGltf.animations.map(c => [c.name, mixer.clipAction(c)]));
+  actions.hit.setLoop(THREE.LoopOnce).clampWhenFinished = false;
+  return { root, mixer, actions, clip: null };
+}
+// плавный переход на клип name; hit играет поверх и сам уходит обратно
+function playClip(ch, name, speed = 1) {
+  const a = ch.actions[name];
+  a.timeScale = speed;
+  if (ch.clip === name) return;
+  const prev = ch.actions[ch.clip];
+  a.reset().play();
+  if (prev) a.crossFadeFrom(prev, V.clipFade, false);
+  ch.clip = name;
+}
 
 const gateEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, V.wallHeight, 1));
 
@@ -374,8 +414,8 @@ export class World3D {
   buildGoblin() {
     // group: позиция и поворот, rig: наклон и покачивание под весом
     const group = new THREE.Group(), rig = new THREE.Group(), stuck = new THREE.Group();
-    const skin = lambert(COL.goblin);   // своя: светится под бонусами
-    const model = Chars.buildGoblin({ ...charMats, skin });
+    const skin = goblinGltf ? gltfSkin() : lambert(COL.goblin);   // своя: светится под бонусами
+    const model = goblinGltf ? goblinFromGltf(skin) : Chars.buildGoblin({ ...charMats, skin });
     ownMaterial(model, skin);
     const bag = new THREE.Mesh(sphere, mats.bag), knot = new THREE.Mesh(gem, mats.bag);
     knot.position.y = 1;   // узел мешка, растёт вместе с ним
@@ -386,7 +426,7 @@ export class World3D {
     // Порядок: уровень (0), силуэт (1), сам гоблин (2), иначе силуэт просвечивает сквозь собственный мешок
     // renderOrder у группы задаёт порядок всем мешам внутри (groupOrder в Three), поэтому две группы:
     // силуэт (1) целиком раньше гоблина с мешком и добычей (2)
-    const ghost = Chars.withMaterial(Chars.buildGoblin, mats.xray), xBag = new THREE.Mesh(sphere, mats.xray);
+    const ghost = goblinGltf ? goblinFromGltf(null, mats.xray) : Chars.withMaterial(Chars.buildGoblin, mats.xray), xBag = new THREE.Mesh(sphere, mats.xray);
     const front = new THREE.Group(), back = new THREE.Group();
     Chars.setRenderOrder(ghost, 1);
     Chars.setRenderOrder(model, 2);
@@ -504,6 +544,7 @@ export class World3D {
     if (g.lives < prev.lives) {
       this.spawn(gx, V.goblinHeight / 2, gz, FX.sparks);
       this.shake(g.frozenUntil > g.t ? J.fallShake : J.hitShake);
+      this.goblin.hit = true;
       const lost = [...prev.bag].filter(it => !g.bag.includes(it)).reduce((sum, it) => sum + it.def.value, 0);
       if (lost) this.floater(`−${lost}`, J.lossColor, gx, V.goblinHeight + J.floatY, gz);
     }
@@ -631,7 +672,19 @@ export class World3D {
     const st = g.dash ? J.stretch : -J.squash * gob.land;   // вперёд вытягивается, по высоте сжимается
     rig.scale.set(1 + st, 1 - st * 0.7, 1 - st * 0.4);
     gob.group.visible = !(t < g.invulnUntil && Math.floor(t / U.blink) % 2);
-    for (const ch of [gob.model, gob.ghost]) Chars.pose(ch, { phase: gob.phase, move: Math.min(1, speed / W.fullSpeed) });
+    const move = Math.min(1, speed / W.fullSpeed);
+    for (const ch of [gob.model, gob.ghost]) {
+      if (!ch.mixer) { Chars.pose(ch, { phase: gob.phase, move }); continue; }
+      const hurt = ch.clip === 'hit' && ch.actions.hit.isRunning();
+      if (gob.hit) playClip(ch, 'hit');
+      else if (!hurt) {
+        if (move < W.idleBelow) playClip(ch, 'idle');
+        else if (burden > W.heavyAbove) playClip(ch, 'heavy', move * W.clipSpeed.heavy);
+        else playClip(ch, 'run', move * W.clipSpeed.run);
+      }
+      ch.mixer.update(dt);
+    }
+    gob.hit = false;
     gob.skin.emissive.set(t < g.strongUntil ? COL.strong : t < g.fastUntil ? COL.fast : 0).multiplyScalar(V.glow);
 
     // мешок растёт плавно по объёму, хитбокс при этом меняется ступенькой по стадии
