@@ -7,6 +7,11 @@ const B = C.bag, S = C.screen, H = C.ui.hud, K = B.sack;
 export class BagScene extends Phaser.Scene {
   constructor() { super({ key: 'bag', physics: { matter: { gravity: { y: B.gravity } } } }); }
 
+  // картинки предметов: assets/loot/*.png, нарезаны из листа Gemini скриптом tools/loot_sprites.py
+  preload() {
+    for (const type in C.loot) this.load.image(`loot-${type}`, `assets/loot/${type}.png`);
+  }
+
   create() {
     this.items = new Map();   // id предмета -> { item, go, label }
     this.drag = null;
@@ -65,17 +70,17 @@ export class BagScene extends Phaser.Scene {
   addItem(item) {
     const d = item.def, area = d.volume * B.unitArea;   // размер фигуры пропорционален объёму
     const x = Phaser.Math.Between(this.inner.left + B.spawnPad, this.inner.right - B.spawnPad);
+    const key = `loot-${item.type}`, src = this.textures.get(key).getSourceImage();
     let go;
-    if (d.shape === 'circle') {
+    if (d.shape === 'circle') {   // тело круг по ширине картинки
       const r = Math.sqrt(area / Math.PI);
-      go = this.matter.add.gameObject(this.add.circle(x, B.spawnY, r, d.color), { shape: { type: 'circle', radius: r } });
-    } else {
-      const w = Math.sqrt(area * d.aspect);
-      go = this.matter.add.gameObject(this.add.rectangle(x, B.spawnY, w, area / w, d.color));
+      go = this.matter.add.image(x, B.spawnY, key, null, { shape: { type: 'circle', radius: src.width / 2 } }).setScale((2 * r) / src.width);
+    } else {   // прямоугольник с пропорциями картинки
+      const w = Math.sqrt((area * src.width) / src.height);
+      go = this.matter.add.image(x, B.spawnY, key).setDisplaySize(w, area / w);
     }
-    go.setStrokeStyle(2, C.colors.stroke);
     go.setFriction(B.friction).setBounce(B.bounce);
-    const label = this.add.text(x, B.spawnY, `${d.icon} ${d.value}`, C.ui.labelFont).setOrigin(0.5).setDepth(1);
+    const label = this.add.text(x, B.spawnY, `${d.value}`, C.ui.labelFont).setOrigin(0.5).setDepth(1);
     this.items.set(item.id, { item, go, label });
   }
 
@@ -111,7 +116,7 @@ export class BagScene extends Phaser.Scene {
       this.scene.get('game').throwItem(e.item);
       return;
     }
-    const pad = e.go.width / 2;
+    const pad = e.go.displayWidth / 2;
     e.go.setPosition(Phaser.Math.Clamp(e.go.x, this.inner.left + pad, this.inner.right - pad), Math.min(e.go.y, this.inner.bottom - pad));
     e.go.setSensor(false).setIgnoreGravity(false).setDepth(0);
     e.label.setDepth(1);

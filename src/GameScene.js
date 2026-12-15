@@ -262,7 +262,7 @@ export class GameScene extends Phaser.Scene {
 
   enemyPass(e, c, r) {
     const kind = this.kindAt(c, r);
-    return kind !== 'wall' && kind !== 'pit' && (kind !== 'hole' || e.def.crawls);
+    return kind !== 'wall' && kind !== 'pit' && (kind !== 'hole' || e.def.crawls) && (kind !== 'bridge' || e.def.bridges);
   }
 
   // отрезок шириной 2*half свободен по правилу pass(col, row)

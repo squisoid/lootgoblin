@@ -31,14 +31,14 @@ export const config = {
   bridgeMaxWeight: 8,
   bridgeWarnWeight: 6,                          // с этого веса мост показывает трещины
 
-  // лут. shape/aspect/color нужны только панели мешка и отрисовке
+  // лут. shape/color нужны только панели мешка и отрисовке, пропорции в мешке берутся из assets/loot/*.png
   loot: {
     coins: { name: 'Монеты', icon: '¤', weight: 1, volume: 1, value: 10, shape: 'circle', color: 0xc9a227 },
-    ruby: { name: 'Рубин', icon: '◆', weight: 1, volume: 1, value: 50, aspect: 1, facets: true, color: 0xb03a3a },
-    ingot: { name: 'Слиток', icon: '▬', weight: 5, volume: 1, value: 80, aspect: 2, color: 0xd9b84a },
-    crown: { name: 'Корона', icon: '♛', weight: 2, volume: 4, value: 120, aspect: 1.4, color: 0xe0c060 },
-    vase: { name: 'Ваза', icon: '⚱', weight: 2, volume: 3, value: 90, aspect: 0.6, color: 0x5f8fb0, fragile: true },
-    cage: { name: 'Клетка', icon: '▦', weight: 3, volume: 3, value: 150, aspect: 1, color: 0x8a6fb0, noisy: true },
+    ruby: { name: 'Рубин', icon: '◆', weight: 1, volume: 1, value: 50, facets: true, color: 0xb03a3a },
+    ingot: { name: 'Слиток', icon: '▬', weight: 5, volume: 1, value: 80, color: 0xd9b84a },
+    crown: { name: 'Корона', icon: '♛', weight: 2, volume: 4, value: 120, color: 0xe0c060 },
+    vase: { name: 'Ваза', icon: '⚱', weight: 2, volume: 3, value: 90, color: 0x5f8fb0, fragile: true },
+    cage: { name: 'Клетка', icon: '▦', weight: 3, volume: 3, value: 150, color: 0x8a6fb0, noisy: true },
   },
   pickupCooldown: 1,
   pickupRadius: 10,
@@ -67,8 +67,8 @@ export const config = {
   },
   greedyMinValue,
   enemies: {
-    guard: { name: 'Страж', speed: 140, minValue: 0, carry: 1, knock: 2, crawls: false, color: 0x8f3030 },
-    runner: { name: 'Шустрик', speed: 255, minValue: greedyMinValue, carry: 2, knock: 2, crawls: true, color: 0x7040a0 },
+    guard: { name: 'Страж', speed: 140, minValue: 0, carry: 1, knock: 2, crawls: false, bridges: false, color: 0x8f3030 },
+    runner: { name: 'Шустрик', speed: 255, minValue: greedyMinValue, carry: 2, knock: 2, crawls: true, bridges: true, color: 0x7040a0 },
   },
   noiseRadius: 180,
 
@@ -145,7 +145,7 @@ export const config = {
 
   colors: {
     background: 0x0b0a0d,
-    lootParts: { gold: 0xe8c050, gem: 0xd02040, gem2: 0x3060e0, cushion: 0x8a1c2c, glaze: 0xf0ead8, bird: 0xf2d23c, beak: 0xe07020 },
+    lootParts: { gold: 0xe8c050, gem: 0xd02040, gem2: 0x3060e0, cushion: 0x8a1c2c, glaze: 0xf0ead8, bird: 0xf2d23c, beak: 0xe07020, dark: 0x2a2018 },
     chars: { goblinCloth: 0x7a5230, dark: 0x2e2a26, armor: 0x9aa0a8, skin: 0xd9a58a, wood: 0x6b4a2b, eye: 0xffd040 },
     tiles: { floor: 0x9a9288, wall: 0x857a6a, pit: 0x050505, bridge: 0x9a7a52, hole: 0x7a7a98, door: 0x8a6a4a, exit: 0x5faf6f },
     goblin: 0x4caf50,
@@ -202,7 +202,7 @@ export const config = {
     floorDepth: 0.5,
     pitDepth: 2.5,
     bridgeThick: 0.15,
-    holeClear: 0.45,      // высота щели под балкой лаза
+    hole: { gap: 0.36, dive: 0.3, smooth: 10, slim: 0.5 },   // лаз: ширина щели; насколько гоблин влезает, когда мешок застрял; сжатие мешка в щели
     doorPost: 0.3,        // толщина косяка узкой двери
     lintel: 0.25,
     checker: 0.05,        // шахматка пола

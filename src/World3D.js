@@ -180,7 +180,7 @@ const shiny = (color, extra = {}) => new THREE.MeshPhongMaterial({ color, emissi
 const LP = COL.lootParts;
 const lootParts = {
   gold: shiny(LP.gold), gem: shiny(LP.gem, { emissiveIntensity: V.lootGlow * 3 }), gem2: shiny(LP.gem2, { emissiveIntensity: V.lootGlow * 3 }),
-  cushion: lambert(LP.cushion), glaze: shiny(LP.glaze), bird: lambert(LP.bird), beak: lambert(LP.beak),
+  cushion: lambert(LP.cushion), glaze: shiny(LP.glaze), bird: lambert(LP.bird), beak: lambert(LP.beak), dark: lambert(LP.dark),
 };
 const lootMats = Object.fromEntries(Object.entries(C.loot).map(([type, d]) => [type, {
   ...lootParts, main: shiny(d.color, d.facets ? { flatShading: true, emissiveIntensity: V.lootGlow * 3 } : {}),
@@ -402,9 +402,12 @@ export class World3D {
       if (kind === 'bridge') this.bridges.push({ c, r, mesh: add(new THREE.Mesh(box, mats.bridge.ok), x, -V.bridgeThick / 2, z, 1, V.bridgeThick, 1) });
       if (!C.gates[kind]) return;
       // лаз: низкая балка над проходом, узкая дверь: два косяка и перемычка
-      if (kind === 'hole') add(new THREE.Mesh(box, mats.hole), x, (H + V.holeClear) / 2, z, 1, H - V.holeClear, 1);
+      const alongX = g.kindAt(c, r - 1) === 'wall';   // стены сверху и снизу: проход идёт по x
+      if (kind === 'hole') {   // узкая щель между двумя столбами во всю высоту
+        const w = (1 - V.hole.gap) / 2, off = 0.5 - w / 2;
+        for (const s of [-1, 1]) add(new THREE.Mesh(box, mats.hole), x + (alongX ? 0 : s * off), H / 2, z + (alongX ? s * off : 0), alongX ? 1 : w, H, alongX ? w : 1);
+      }
       if (kind === 'door') {
-        const alongX = g.kindAt(c, r - 1) === 'wall';   // стены сверху и снизу: проход идёт по x
         const p = V.doorPost, off = 0.5 - p / 2;
         for (const s of [-1, 1]) add(new THREE.Mesh(box, mats.door), x + (alongX ? 0 : s * off), H / 2, z + (alongX ? s * off : 0), alongX ? 1 : p, H, alongX ? p : 1);
         add(new THREE.Mesh(box, mats.door), x, H - V.lintel / 2, z, 1, V.lintel, 1);
@@ -447,7 +450,7 @@ export class World3D {
     rig.add(back, front);
     group.add(rig, lantern);
     this.dyn.add(group);
-    return { group, rig, model, ghost, bag, xBag, skin, stuck, stuckMap: new Map(), bagR: V.bag.min, phase: 0, pop: 0, land: 0 };
+    return { group, rig, model, ghost, bag, xBag, skin, stuck, stuckMap: new Map(), bagR: V.bag.min, phase: 0, pop: 0, land: 0, push: 0, slim: 0, edge: null };
   }
 
   buildEnemy(e) {
@@ -698,8 +701,30 @@ export class World3D {
     // мешок растёт плавно по объёму, хитбокс при этом меняется ступенькой по стадии
     const B = V.bag, target = B.min + B.perVolume * Math.sqrt(g.tot.volume);
     gob.bagR += (target - gob.bagR) * Math.min(1, dt * B.grow);
-    const br = gob.bagR * (1 + J.bagPop * gob.pop), cx = -Chars.goblinBack - br * B.behind, cy = br + B.lift;
-    for (const m of [gob.bag, gob.xBag]) { m.scale.setScalar(br); m.position.set(cx, cy, 0); }
+    const br = gob.bagR * (1 + J.bagPop * gob.pop), cy = br + B.lift;
+    let cx = -Chars.goblinBack - br * B.behind;
+
+    // лаз. Мешок не проходит: гоблин влезает в щель, мешок упирается в столбы и сплющивается о них.
+    // Проходит: внутри щели мешок сжимается до её ширины
+    const HL = V.hole, f = g.facing, fx = Math.cos(f), fz = Math.sin(f);
+    let edge = null;
+    for (const [tile, at] of g.gateHit) {
+      if (t - at > U.gateFlash || g.kindAt(tile.x, tile.y) !== 'hole') continue;
+      const ahead = (tile.x + 0.5 - gx) * fx + (tile.y + 0.5 - gz) * fz - 0.5;   // от гоблина до края клетки лаза по взгляду
+      if (ahead > -0.1 && ahead < 0.6) edge = Math.max(0, ahead);
+    }
+    const inSlot = g.kindAt(Math.floor(gx), Math.floor(gz)) === 'hole';
+    const k = Math.min(1, dt * HL.smooth);
+    gob.push += ((edge !== null) - gob.push) * k;
+    gob.slim += (+inSlot - gob.slim) * k;
+    if (edge !== null) gob.edge = edge;
+    const dive = gob.push * ((gob.edge ?? 0) + HL.dive);
+    for (const ch of [gob.model, gob.ghost]) ch.root.position.x = dive;
+    // передний край мешка встаёт на край клетки: дальше столбы
+    cx += gob.push * Math.max(0, (gob.edge ?? 0) - cx - br * (1 - HL.slim / 2));
+    const squash = 1 - HL.slim * gob.push / 2, thin = Math.min(1, HL.gap / 2 / br);
+    const sz = br * (1 + (1 - squash)) * (1 - gob.slim * (1 - thin)), sx = br * squash * (1 + gob.slim * (1 - thin));
+    for (const m of [gob.bag, gob.xBag]) { m.scale.set(sx, br, sz); m.position.set(cx, cy, 0); }
 
     // из мешка торчат последние крупные предметы: видно, что внутри
     const shown = g.bag.filter(it => it.def.shape !== 'circle').slice(-B.maxItems);
