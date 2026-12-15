@@ -59,7 +59,7 @@ export class HudScene extends Phaser.Scene {
 
     this.fps = this.add.text(viewW - U.pad, touch.on ? U.pad + C.touch.restart.r * 2 + U.pad : U.pad, '', { ...U.font, align: 'right', wordWrap: { width: U.fpsWidth } }).setOrigin(1, 0);
     this.fpsAt = 0;
-    if (!touch.on) this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · M звук · R заново',
+    if (!touch.on) this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · C осмотр (стрелки) · M звук · R заново',
       font(H.small, H.dim, 'normal')).setOrigin(0, 1);
 
     this.toastBg = this.add.graphics();

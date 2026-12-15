@@ -218,7 +218,7 @@ const noiseGeo = new THREE.BufferGeometry().setFromPoints(
   })),
 );
 
-const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), p: new THREE.Vector3(), c: new THREE.Color() };
+const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), p: new THREE.Vector3(), c: new THREE.Color(), look: new THREE.Vector3() };
 const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
 
 export class World3D {
@@ -239,6 +239,14 @@ export class World3D {
     this.scene.background = new THREE.Color(COL.background);
     this.scene.fog = new THREE.Fog(COL.background, V.fog.near, V.fog.far);
     this.camera = new THREE.PerspectiveCamera(V.fov, viewW / C.screen.height, V.near, V.far);
+    this.inspect = { on: false, blend: 0, yaw: 0, dist: V.inspect.dist, held: new Set() };
+    const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+    window.addEventListener('keydown', e => {
+      if (e.code === 'KeyC' && !e.repeat) this.toggleInspect();
+      if (ARROWS.includes(e.code)) { this.inspect.held.add(e.code); e.preventDefault(); }
+    });
+    window.addEventListener('keyup', e => this.inspect.held.delete(e.code));
+    window.addEventListener('blur', () => this.inspect.held.clear());
     this.scene.add(new THREE.HemisphereLight(V.light.sky, V.light.ground, V.light.hemi));
     this.sun = new THREE.DirectionalLight(V.light.sunColor, V.light.sun);
     this.sun.castShadow = true;
@@ -824,11 +832,36 @@ export class World3D {
     pos.needsUpdate = true;
   }
 
+  // камера начинает осмотр спереди гоблина: он смотрит вдоль (cos f, sin f), group.rotation.y = -f
+  toggleInspect() {
+    const ins = this.inspect;
+    ins.on = !ins.on;
+    if (ins.on && this.goblin) {
+      const f = -this.goblin.group.rotation.y;
+      ins.yaw = Math.atan2(Math.cos(f), Math.sin(f));
+      ins.dist = V.inspect.dist;
+    }
+  }
+
   follow(x, z, dt) {
     const f = this.camFocus ??= new THREE.Vector3(x, 0, z);
     f.lerp(tmp.p.set(x, 0, z), dt ? 1 - Math.exp(-V.follow * dt) : 1);
     this.camera.position.set(f.x + V.camOffset.x, V.camOffset.y, f.z + V.camOffset.z);
-    this.camera.lookAt(f);
+    const look = tmp.look.copy(f);
+    // осмотр гоблина: C включает, стрелки крутят камеру вокруг него и приближают
+    const I = V.inspect, ins = this.inspect, held = ins.held;
+    ins.blend += ((ins.on ? 1 : 0) - ins.blend) * (dt ? 1 - Math.exp(-I.blend * dt) : 1);
+    if (ins.on) {
+      ins.yaw += ((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0)) * I.turn * dt;
+      ins.dist = Math.min(I.max, Math.max(I.min, ins.dist * Math.exp(((held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0)) * I.zoom * dt)));
+    }
+    if (ins.blend > 0.001) {
+      const c = Math.cos(I.pitch) * ins.dist;
+      tmp.p.set(x + Math.sin(ins.yaw) * c, I.lookY + Math.sin(I.pitch) * ins.dist, z + Math.cos(ins.yaw) * c);
+      this.camera.position.lerp(tmp.p, ins.blend);
+      look.lerp(tmp.p.set(x, I.lookY, z), ins.blend);
+    }
+    this.camera.lookAt(look);
     // тряска: случайный сдвиг после того, как камера навелась, гаснет по экспоненте
     if (this.shakeAmp > J.shakeMin) {
       this.camera.position.x += (Math.random() * 2 - 1) * this.shakeAmp;
