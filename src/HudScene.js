@@ -59,7 +59,7 @@ export class HudScene extends Phaser.Scene {
 
     this.fps = this.add.text(viewW - U.pad, touch.on ? U.pad + C.touch.restart.r * 2 + U.pad : U.pad, '', { ...U.font, align: 'right', wordWrap: { width: U.fpsWidth } }).setOrigin(1, 0);
     this.fpsAt = 0;
-    if (!touch.on) this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · C осмотр (стрелки) · M звук · R заново',
+    if (!touch.on) this.add.text(U.pad, C.screen.height - U.pad, 'WASD бег · Space рывок · E бонус · мышью вытащи предмет из мешка · C осмотр (стрелки) · V вид из-за спины · M звук · R заново',
       font(H.small, H.dim, 'normal')).setOrigin(0, 1);
 
     this.toastBg = this.add.graphics();
@@ -267,7 +267,7 @@ export class HudScene extends Phaser.Scene {
     const score = this.add.text(0, top + 215, 'Счёт 0', font(E.line + 6, H.text)).setOrigin(0.5);
     this.tweens.addCounter({ from: 0, to: value, duration: E.count, onUpdate: tw => score.setText(`Счёт ${Math.round(tw.getValue())}`) });
     const next = n < C.stars.length ? `До ${n + 1}-й звезды не хватило ${C.stars[n] - value}` : 'Все звёзды!';
-    const info = this.add.text(0, top + 250, [`Вынесено предметов: ${g.bag.length} · вес ${g.tot.weight}`, next],
+    const info = this.add.text(0, top + 250, [`Вынесено предметов: ${g.bag.length} из ${g.lootTotal} · вес ${g.tot.weight}`, next],
       { ...font(E.line, H.dim, 'normal'), align: 'center' }).setOrigin(0.5, 0);
     const again = this.add.text(0, E.h / 2 - 22, touch.on ? 'Тапни — заново' : 'R — заново', font(E.line, H.gold)).setOrigin(0.5);
     this.tweens.add({ targets: again, alpha: 0.35, duration: E.blink, yoyo: true, repeat: -1 });

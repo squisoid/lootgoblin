@@ -147,7 +147,7 @@ export const config = {
     background: 0x0b0a0d,
     lootParts: { gold: 0xe8c050, gem: 0xd02040, gem2: 0x3060e0, cushion: 0x8a1c2c, glaze: 0xf0ead8, bird: 0xf2d23c, beak: 0xe07020, dark: 0x2a2018 },
     chars: { goblinCloth: 0x7a5230, dark: 0x2e2a26, armor: 0x9aa0a8, skin: 0xd9a58a, wood: 0x6b4a2b, eye: 0xffd040 },
-    tiles: { floor: 0x9a9288, wall: 0x857a6a, pit: 0x050505, bridge: 0x9a7a52, hole: 0x7a7a98, door: 0x8a6a4a, exit: 0x5faf6f },
+    tiles: { floor: 0x9a9288, wall: 0x857a6a, pit: 0x050505, bridge: 0x9a7a52, hole: 0x7a7a98, door: 0x8a6a4a, exit: 0xa49a8a },
     goblin: 0x4caf50,
     bag: 0x7a5c3a,
     strong: 0xffa000,
@@ -191,6 +191,7 @@ export const config = {
     camOffset: { x: 0, y: 12, z: 8.5 },   // камера над гоблином и южнее него
     // осмотр гоблина клавишей C: расстояние (мин/макс), наклон камеры (рад), высота точки взгляда,
     // скорость поворота (рад/с) и приближения, скорость перехода камеры
+    chase: { dist: 2.6, height: 1.9, ahead: 1.5, lookY: 0.4, turn: 2.5, blend: 5 },   // вид из-за спины (V)
     inspect: { dist: 1.8, min: 0.9, max: 6, pitch: 0.3, lookY: 0.45, turn: 2.4, zoom: 1.2, blend: 6 },
     follow: 8,                             // как быстро камера догоняет гоблина, 1/с
     fog: { near: 13, far: 30 },
@@ -201,6 +202,12 @@ export const config = {
     wallJitter: 0.25,     // разброс высоты стен, доля wallHeight
     floorDepth: 0.5,
     pitDepth: 2.5,
+    pitGlow: 0x1c3c8c,   // дно пропасти светится холодным синим
+    // выход: лестница вверх к стене, сверху падает дневной свет
+    exitLight: { color: 0xeaf2ff, intensity: 8, distance: 7, decay: 1.4, height: 3.2, pulse: 0.08, speed: 0.7,
+      steps: 6, stone: 0xb0a898, top: 0.95, shaft: 0xfff4dc, shaftAlpha: 0.08, shaftH: 3.5, shaftTilt: 0.35, sky: 0xcfe6ff },
+    // бочки и ящики в углах залов: декор без столкновений
+    props: { chance: 0.55, inset: 0.28, barrel: 0x6a4428, hoop: 0x3a3a40, crate: 0x8a6a40, barrelR: 0.17, barrelH: 0.42, crate1: 0.34 },
     bridgeThick: 0.15,
     hole: { gap: 0.36, dive: 0.3, smooth: 10, slim: 0.5 },   // лаз: ширина щели; насколько гоблин влезает, когда мешок застрял; сжатие мешка в щели
     doorPost: 0.3,        // толщина косяка узкой двери
@@ -221,6 +228,7 @@ export const config = {
     },
     walk: { fullSpeed: 1.5, stride: 9, lean: 0.35, roll: 0.12, bob: 0.06, wobble: 0.08, wobbleFreq: 9, smooth: 12,
       idleBelow: 0.1, heavyAbove: 0.6, clipSpeed: { run: 1.1, heavy: 1 } },   // выбор клипа: стоит, бежит, тащится под грузом
+    guardHeight: 1.05,    // огр крупнее гоблина
     gltfHeight: 0.85,     // рост модели гоблина из файла, как у гоблина из примитивов
     gltfBright: 1.2,      // множитель цвета текстуры гоблина
     clipFade: 0.15,       // с, переход между клипами анимации

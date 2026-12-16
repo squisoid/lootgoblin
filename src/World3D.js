@@ -22,6 +22,7 @@ const solid = kind => kind === 'floor' || kind === 'exit' || kind === 'hole' || 
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const sphere = new THREE.SphereGeometry(1, 20, 14);
+const barrelGeo = new THREE.CylinderGeometry(0.92, 0.92, 1, 14);
 const disc = new THREE.CircleGeometry(1, 24);
 const ring = new THREE.RingGeometry(1 - V.ringWidth, 1, 48);
 const gem = new THREE.OctahedronGeometry(1);
@@ -102,10 +103,16 @@ function plankMap(crack) {
 // ---------- материалы ----------
 
 const textured = (color, map) => new THREE.MeshLambertMaterial({ color, map });
+const propMats = { barrel: textured(V.props.barrel, plankMap()), hoop: lambert(V.props.hoop), crate: textured(V.props.crate, plankMap()) };
+const exitMats = {
+  stone: textured(V.exitLight.stone, stoneMap),
+  sky: new THREE.MeshBasicMaterial({ color: new THREE.Color(V.exitLight.sky).multiplyScalar(2) }),
+  shaft: new THREE.MeshBasicMaterial({ color: V.exitLight.shaft, transparent: true, opacity: V.exitLight.shaftAlpha, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+};
 const mats = {
   floor: textured(0xffffff, stoneMap),   // цвет плитки задаёт экземпляр
   wall: textured(COL.tiles.wall, brickMap),
-  pit: lambert(COL.tiles.pit),
+  pit: Object.assign(lambert(COL.tiles.pit), { emissive: new THREE.Color(V.pitGlow) }),
   hole: textured(COL.tiles.hole, brickMap),
   door: textured(COL.tiles.door, plankMap()),
   bridge: { ok: textured(0xffffff, plankMap()), cracked: textured(0xffffff, plankMap(COL.crackWarn)), break: textured(0xffffff, plankMap(COL.crackBreak)) },
@@ -137,19 +144,22 @@ const ownMaterial = (ch, material) => ch.root.traverse(o => { if (o.material ===
 
 // гоблин из Meshy со скелетом Mixamo, клипы idle/run/heavy/hit добавлены в Blender (tools/goblin_meshy.py).
 // Файла нет или не загрузился: остаётся гоблин из примитивов
-const goblinGltf = await new GLTFLoader().loadAsync('assets/goblin.glb').catch(() => null);
-let gltfMap = null, gltfHeight = 1;
-if (goblinGltf) {
-  goblinGltf.scene.traverse(o => { if (o.isMesh) gltfMap ??= o.material.map; });
-  gltfHeight = new THREE.Box3().setFromObject(goblinGltf.scene).getSize(new THREE.Vector3()).y;
-}
-// материал с текстурой модели; свой у каждого гоблина: кожа светится под бонусами
-const gltfSkin = () => new THREE.MeshLambertMaterial({ map: gltfMap, color: new THREE.Color().setScalar(V.gltfBright) });
+// страж-огр оттуда же (Meshy, клип attack для замаха и удара)
+const loadModel = async path => {
+  const gltf = await new GLTFLoader().loadAsync(path).catch(() => null);
+  if (!gltf) return null;
+  let map = null;
+  gltf.scene.traverse(o => { if (o.isMesh) map ??= o.material.map; });
+  return { gltf, map, height: new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3()).y };
+};
+const [goblinGltf, guardGltf] = await Promise.all([loadModel('assets/goblin.glb'), loadModel('assets/guard.glb')]);
+// материал с текстурой модели; свой у каждого персонажа: кожа светится под бонусами, страж вспыхивает на замахе
+const gltfSkin = (model = goblinGltf) => new THREE.MeshLambertMaterial({ map: model.map, color: new THREE.Color().setScalar(V.gltfBright) });
 // material: один материал на всё (рентген), иначе skin
-function goblinFromGltf(skin, material) {
-  const inner = cloneSkinned(goblinGltf.scene), root = new THREE.Group();
+function goblinFromGltf(skin, material, model = goblinGltf, height = V.gltfHeight) {
+  const inner = cloneSkinned(model.gltf.scene), root = new THREE.Group();
   inner.rotation.y = Math.PI / 2;   // в Blender смотрит вперёд по -Y, в glTF это +z, в игре вперёд +x
-  inner.scale.setScalar(V.gltfHeight / gltfHeight);
+  inner.scale.setScalar(height / model.height);
   inner.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true;
@@ -158,7 +168,7 @@ function goblinFromGltf(skin, material) {
   });
   root.add(inner);
   const mixer = new THREE.AnimationMixer(inner);
-  const actions = Object.fromEntries(goblinGltf.animations.map(c => [c.name, mixer.clipAction(c)]));
+  const actions = Object.fromEntries(model.gltf.animations.map(c => [c.name, mixer.clipAction(c)]));
   actions.hit.setLoop(THREE.LoopOnce).clampWhenFinished = false;
   return { root, mixer, actions, clip: null };
 }
@@ -218,7 +228,7 @@ const noiseGeo = new THREE.BufferGeometry().setFromPoints(
   })),
 );
 
-const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), p: new THREE.Vector3(), c: new THREE.Color(), look: new THREE.Vector3() };
+const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), p: new THREE.Vector3(), c: new THREE.Color(), look: new THREE.Vector3(), e: new THREE.Euler() };
 const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
 
 export class World3D {
@@ -240,9 +250,11 @@ export class World3D {
     this.scene.fog = new THREE.Fog(COL.background, V.fog.near, V.fog.far);
     this.camera = new THREE.PerspectiveCamera(V.fov, viewW / C.screen.height, V.near, V.far);
     this.inspect = { on: false, blend: 0, yaw: 0, dist: V.inspect.dist, held: new Set() };
+    this.chase = { on: false, blend: 0, yaw: 0 };   // вид из-за спины гоблина, клавиша V
     const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
     window.addEventListener('keydown', e => {
       if (e.code === 'KeyC' && !e.repeat) this.toggleInspect();
+      if (e.code === 'KeyV' && !e.repeat) this.toggleChase();
       if (ARROWS.includes(e.code)) { this.inspect.held.add(e.code); e.preventDefault(); }
     });
     window.addEventListener('keyup', e => this.inspect.held.delete(e.code));
@@ -267,6 +279,8 @@ export class World3D {
 
     // программная отрисовка (Chrome без ускорения, слабые ноутбуки) сразу стартует с низкого качества
     this.setQuality(Q.software.test(this.gpu) ? Q.softwareTier : 0);
+    // шейдеры моделей со скелетом собрать сразу, иначе первый кадр долгий и качество зря падает
+    this.renderer.compile(this.scene, this.camera);
   }
 
   // уровень качества: разрешение, bloom, тени, число живых огней факелов
@@ -318,7 +332,7 @@ export class World3D {
     this.level = new THREE.Group();
     this.dyn = new THREE.Group();
     this.scene.add(this.level, this.dyn);
-    Object.assign(this, { items: new Map(), pickups: new Map(), puddles: new Map(), bridges: [], gates: new Map(), torches: [] });
+    Object.assign(this, { items: new Map(), pickups: new Map(), puddles: new Map(), bridges: [], gates: new Map(), torches: [], exitLights: [] });
     this.time = 0;
     this.prev = { lives: g.lives, dash: false, bag: new Set(), stun: new Map(), state: new Map() };
     for (const f of this.floaters ?? []) f.sprite.material.dispose();
@@ -382,6 +396,28 @@ export class World3D {
     });
     instanced(cells.pit, mats.pit, (mesh, i, c, r) => setAt(mesh, i, c + 0.5, -V.pitDepth, r + 0.5, D));
 
+    // декор: в углу зала (стены с двух сторон) по хешу клетки бочка или ящик, прижатые к стенам
+    const P = V.props, props = { barrel: [], crate: [] };
+    for (const [c, r, kind] of cells.floor) {
+      if (kind !== 'floor' || hash(c * 7 + 3, r * 13 + 5) > P.chance) continue;
+      const sx = g.kindAt(c - 1, r) === 'wall' ? -1 : g.kindAt(c + 1, r) === 'wall' ? 1 : 0;
+      const sz = g.kindAt(c, r - 1) === 'wall' ? -1 : g.kindAt(c, r + 1) === 'wall' ? 1 : 0;
+      if (sx && sz) props[hash(r, c) < 0.5 ? 'barrel' : 'crate'].push([c + 0.5 + sx * P.inset, r + 0.5 + sz * P.inset, hash(c + 9, r)]);
+    }
+    const propMesh = (geo, material, list, place) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(geo, material, list.length);
+      list.forEach(([x, z, h], i) => mesh.setMatrixAt(i, place(x, z, h)));
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.level.add(mesh);
+    };
+    propMesh(barrelGeo, propMats.barrel, props.barrel, (x, z, h) =>
+      tmp.m.compose(tmp.p.set(x, P.barrelH / 2, z), tmp.q.setFromEuler(tmp.e.set(0, h * 6, 0)), tmp.s.set(P.barrelR, P.barrelH, P.barrelR)));
+    propMesh(barrelGeo, propMats.hoop, props.barrel.flatMap(b => [[b[0], b[1], 0.22], [b[0], b[1], 0.78]]), (x, z, k) =>
+      tmp.m.compose(tmp.p.set(x, P.barrelH * k, z), tmp.q.identity(), tmp.s.set(P.barrelR * 1.06, 0.03, P.barrelR * 1.06)));
+    propMesh(box, propMats.crate, props.crate, (x, z, h) =>
+      tmp.m.compose(tmp.p.set(x, P.crate1 * (0.4 + h * 0.2), z), tmp.q.setFromEuler(tmp.e.set(0, (h - 0.5) * 0.6, 0)), tmp.s.setScalar(P.crate1 * (0.8 + h * 0.4))));
+
     const add = (mesh, x, y, z, sx, sy, sz) => {
       mesh.position.set(x, y, z);
       mesh.scale.set(sx, sy, sz);
@@ -398,6 +434,24 @@ export class World3D {
         const flame = add(new THREE.Mesh(gem, mats.flame), x, V.torch.height + V.torch.flameSize, tz, 1, 1, 1);
         flame.castShadow = false;
         this.torches.push({ x, y: V.torch.height + V.torch.flameSize * 2, z: tz + V.torch.lightOut, flame, seed: hash(c, r) * 100 });
+      }
+      if (kind === 'exit') {   // выход: лестница наверх, оттуда дневной свет
+        // ступени поднимаются к соседней стене, проём сверху светится небом, вниз падает столб света
+        const L = V.exitLight, [dx, dz] = [[1, 0], [-1, 0], [0, -1], [0, 1]].find(([a, b]) => g.kindAt(c + a, r + b) === 'wall') ?? [0, -1];
+        for (let i = 0; i < L.steps; i++) {
+          const k = (i + 0.5) / L.steps - 0.5, h = H * L.top * (i + 1) / L.steps, d = 1 / L.steps;
+          add(new THREE.Mesh(box, exitMats.stone), x + dx * k, h / 2, z + dz * k, dx ? d : 1, h, dz ? d : 1);
+        }
+        add(new THREE.Mesh(box, exitMats.sky), x + dx * 0.5, H * 1.02, z + dz * 0.5, dx ? 0.12 : 1, 0.04, dz ? 0.12 : 1).castShadow = false;
+        const shaft = new THREE.Mesh(box, exitMats.shaft);
+        shaft.position.set(x + dx * 0.1, L.shaftH / 2, z + dz * 0.1);
+        shaft.scale.set(0.9, L.shaftH, 0.9);
+        shaft.rotation.set(dz * L.shaftTilt, 0, -dx * L.shaftTilt);
+        this.level.add(shaft);
+        const light = new THREE.PointLight(L.color, L.intensity, L.distance, L.decay);
+        light.position.set(x + dx * 0.3, L.height, z + dz * 0.3);
+        this.level.add(light);
+        this.exitLights.push(light);
       }
       if (kind === 'bridge') this.bridges.push({ c, r, mesh: add(new THREE.Mesh(box, mats.bridge.ok), x, -V.bridgeThick / 2, z, 1, V.bridgeThick, 1) });
       if (!C.gates[kind]) return;
@@ -455,8 +509,10 @@ export class World3D {
 
   buildEnemy(e) {
     const group = new THREE.Group(), rig = new THREE.Group();
-    const main = lambert(e.def.color);   // своя: вспыхивает на замахе
-    const model = (e.type === 'guard' ? Chars.buildGuard : Chars.buildRunner)({ ...charMats, main });
+    const gltf = e.type === 'guard' && guardGltf;
+    const main = gltf ? gltfSkin(guardGltf) : lambert(e.def.color);   // своя: вспыхивает на замахе
+    const model = gltf ? goblinFromGltf(main, null, guardGltf, V.guardHeight)
+      : (e.type === 'guard' ? Chars.buildGuard : Chars.buildRunner)({ ...charMats, main });
     ownMaterial(model, main);
     rig.add(model.root);
     // звёздочки над головой оглушённого
@@ -655,8 +711,9 @@ export class World3D {
     this.stepParticles(dt);
     this.stepFloaters(dt);
     if (g.dash) this.spawn(gx, V.goblinHeight / 2, gz, FX.trail, COL.goblin);
-    this.follow(gx, gz, dt);
+    this.follow(gx, gz, dt, g);
     this.syncTorches();
+    this.syncExit();
     this.adaptQuality();
     this.render();
     // время кадра 3D на CPU, сглаженное. GPU работает асинхронно и сюда не попадает
@@ -793,6 +850,13 @@ export class World3D {
   }
 
   // ближайшие к камере факелы получают настоящие огни, остальные только светятся
+  // выход дышит дневным светом
+  syncExit() {
+    const t = this.time;
+    const L = V.exitLight;
+    for (const light of this.exitLights) light.intensity = L.intensity * (1 + L.pulse * Math.sin(t * L.speed));
+  }
+
   syncTorches() {
     const f = this.camFocus, L = V.torch;
     const near = [...this.torches].sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
@@ -822,7 +886,17 @@ export class World3D {
     const windup = winding ? 1 - (e.strikeAt - t) / E.windup : 0;
     const since = E.attackRest - (e.restUntil - t);
     const strike = since >= 0 && since < K.strikeTime ? 1 - since / K.strikeTime : 0;
-    Chars.pose(v.model, { phase: v.phase, move: stunned ? 0 : Math.min(1, speed / V.walk.fullSpeed), windup, strike });
+    const move = stunned ? 0 : Math.min(1, speed / V.walk.fullSpeed), ch = v.model;
+    if (!ch.mixer) Chars.pose(ch, { phase: v.phase, move, windup, strike });
+    else {
+      // замах и удар: клип attack стоит на паузе, время берётся из хода замаха (0..0.7) и удара (0.7..1)
+      if (windup || strike) {
+        playClip(ch, 'attack', 0);
+        ch.actions.attack.time = ch.actions.attack.getClip().duration * (windup ? 0.7 * windup : 1 - 0.3 * strike);
+      } else if (move < V.walk.idleBelow) playClip(ch, 'idle');
+      else playClip(ch, 'run', move * V.walk.clipSpeed.run);
+      ch.mixer.update(dt);
+    }
     v.main.emissive.set(COL.windup).multiplyScalar(windup * K.flash);
     // оглушённый враг лежит на боку, над ним кружат звёздочки
     v.rig.rotation.x = stunned ? Math.PI / 2 : 0;
@@ -868,11 +942,32 @@ export class World3D {
     }
   }
 
-  follow(x, z, dt) {
+  // вид из-за спины: камера начинает ровно за гоблином
+  toggleChase() {
+    const ch = this.chase;
+    ch.on = !ch.on;
+    ch.snap = ch.on;
+  }
+
+  follow(x, z, dt, g) {
     const f = this.camFocus ??= new THREE.Vector3(x, 0, z);
-    f.lerp(tmp.p.set(x, 0, z), dt ? 1 - Math.exp(-V.follow * dt) : 1);
+    const ease = rate => (dt ? 1 - Math.exp(-rate * dt) : 1);
+    f.lerp(tmp.p.set(x, 0, z), ease(V.follow));
     this.camera.position.set(f.x + V.camOffset.x, V.camOffset.y, f.z + V.camOffset.z);
     const look = tmp.look.copy(f);
+    // вид из-за спины: камера низко сзади и не спеша заходит за спину, пока гоблин бежит
+    const Ch = V.chase, ch = this.chase;
+    ch.blend += ((ch.on ? 1 : 0) - ch.blend) * ease(Ch.blend);
+    if (ch.snap && g) { ch.yaw = g.facing; ch.snap = false; }
+    if (ch.on && g?.goblin.body.velocity.lengthSq() > 1) {
+      const d = Math.atan2(Math.sin(g.facing - ch.yaw), Math.cos(g.facing - ch.yaw));
+      ch.yaw += d * ease(Ch.turn);
+    }
+    if (ch.blend > 0.001) {
+      const cx = Math.cos(ch.yaw), cz = Math.sin(ch.yaw);
+      this.camera.position.lerp(tmp.p.set(f.x - cx * Ch.dist, Ch.height, f.z - cz * Ch.dist), ch.blend);
+      look.lerp(tmp.p.set(f.x + cx * Ch.ahead, Ch.lookY, f.z + cz * Ch.ahead), ch.blend);
+    }
     // осмотр гоблина: C включает, стрелки крутят камеру вокруг него и приближают
     const I = V.inspect, ins = this.inspect, held = ins.held;
     ins.blend += ((ins.on ? 1 : 0) - ins.blend) * (dt ? 1 - Math.exp(-I.blend * dt) : 1);

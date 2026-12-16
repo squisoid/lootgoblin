@@ -1,15 +1,20 @@
-# Гоблин из Meshy (скелет Mixamo, без анимаций): добавляет клипы idle/run/heavy/hit, ужимает текстуры,
-# пишет assets/goblin.glb и превью.
-# Запуск: blender --background --factory-startup --python tools/goblin_meshy.py -- [папка для превью]
-# Исходник: assets/source/goblin_meshy.glb
+# Персонаж из Meshy (скелет Mixamo, без анимаций): добавляет клипы idle/run/heavy/hit/attack, ужимает текстуры,
+# пишет assets/<имя>.glb и превью.
+# Запуск: blender --background --factory-startup --python tools/goblin_meshy.py -- [имя] [папка для превью]
+# имя: goblin (по умолчанию) или guard. Исходник: assets/source/<имя>_meshy.glb
 import bpy, sys, os, math
 from mathutils import Vector, Matrix, Euler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, 'assets', 'source', 'goblin_meshy.glb')
-OUT_GLB = os.path.join(ROOT, 'assets', 'goblin.glb')
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-PREVIEW = argv[0] if argv else os.path.join(ROOT, 'assets')
+NAME = argv[0] if argv else 'goblin'
+SRC = os.path.join(ROOT, 'assets', 'source', NAME + '_meshy.glb')
+OUT_GLB = os.path.join(ROOT, 'assets', NAME + '.glb')
+PREVIEW = argv[1] if len(argv) > 1 else os.path.join(ROOT, 'assets')
+# насколько ещё опустить руки: гоблин в A-позе (руки ~60° вниз), страж почти в T-позе (~22°)
+ARMS = {'goblin': 0, 'guard': 38}[NAME]
+# у стража сначала опускаем руку (Y), потом машем (X): иначе мах вокруг X у руки вбок только крутит её
+ORDER = {'goblin': 'XYZ', 'guard': 'ZYX'}[NAME]
 TEX = 1024   # сторона текстуры в игре: исходные 2048 весят мегабайты
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -17,7 +22,7 @@ scene = bpy.context.scene
 scene.render.fps = 30
 bpy.ops.import_scene.gltf(filepath=SRC)
 rig = next(o for o in scene.objects if o.type == 'ARMATURE')
-meshes = [o for o in scene.objects if o.type == 'MESH']
+meshes = [o for o in scene.objects if o.type == 'MESH' and o.find_armature()]   # без служебной сферы Meshy
 
 for img in bpy.data.images:
     if img.size[0] > TEX:
@@ -46,7 +51,7 @@ S = lambda t, k=1, ph=0: math.sin((t * k + ph) * 2 * math.pi)
 POS = lambda x: max(0.0, x)
 
 def local_quat(name, ax, ay, az):
-    R = Euler((math.radians(ax), math.radians(ay), math.radians(az)), 'XYZ').to_matrix()
+    R = Euler((math.radians(ax), math.radians(ay), math.radians(az)), ORDER).to_matrix()
     M = rest[name]
     return (M.inverted() @ R @ M).to_quaternion()
 
@@ -71,6 +76,7 @@ def clip(name, frames, keys):
 
 def arms_down(k, deg):
     """В A-позе руки торчат в стороны: прижать к телу на deg."""
+    deg += ARMS
     k[B('LeftArm')] = tuple(a + b for a, b in zip(k.get(B('LeftArm'), (0, 0, 0)), (0, deg, 0)))
     k[B('RightArm')] = tuple(a + b for a, b in zip(k.get(B('RightArm'), (0, 0, 0)), (0, -deg, 0)))
     return k
@@ -140,7 +146,23 @@ def hit(t):
     }
     return arms_down(k, -35 * a)   # руки взлетают
 
+def attack(t):
+    # удар дубиной сверху: t 0..0.7 замах (правая рука над головой), 0.7..1 удар вниз
+    up = math.sin(min(t / 0.7, 1) * math.pi / 2)
+    a = up if t < 0.7 else 1 - math.sin(min((t - 0.7) / 0.3, 1) * math.pi / 2) * 1.6
+    k = {
+        B('Spine1'): (-8 * a, 0, -6 * a),
+        B('Spine2'): (-8 * a, 0, -6 * a),
+        B('Head'): (6 * a, 0, 0),
+        B('RightArm'): (-150 * max(a, -0.3), 0, 0),
+        B('RightForeArm'): (-30 * max(a, 0), 0, 0),
+        B('LeftArm'): (20 * a, 0, 0),
+        B('LeftForeArm'): (-30, 0, 0),
+    }
+    return arms_down(k, 10)
+
 clip('idle', 60, idle)
+clip('attack', 30, attack)
 clip('run', 18, run)
 clip('heavy', 30, heavy)
 clip('hit', 15, hit)
@@ -183,10 +205,12 @@ def shot(path, cam_dir, action=None, frame=1):
     bpy.ops.render.render(write_still=True)
 
 os.makedirs(PREVIEW, exist_ok=True)
-shot(os.path.join(PREVIEW, 'meshy_front.png'), (0, -3, 0.4))
-shot(os.path.join(PREVIEW, 'meshy_run.png'), (2.4, -1.4, 0.5), 'run', 5)
-shot(os.path.join(PREVIEW, 'meshy_heavy.png'), (1.6, -2.2, 0.6), 'heavy', 8)
-shot(os.path.join(PREVIEW, 'meshy_hit.png'), (1.6, -2.2, 0.6), 'hit', 5)
+P = NAME + '_' if NAME != 'goblin' else 'meshy_'
+shot(os.path.join(PREVIEW, P + 'front.png'), (0, -3, 0.4))
+shot(os.path.join(PREVIEW, P + 'run.png'), (2.4, -1.4, 0.5), 'run', 5)
+shot(os.path.join(PREVIEW, P + 'heavy.png'), (1.6, -2.2, 0.6), 'heavy', 8)
+shot(os.path.join(PREVIEW, P + 'hit.png'), (1.6, -2.2, 0.6), 'hit', 5)
+shot(os.path.join(PREVIEW, P + 'attack.png'), (1.6, -2.2, 0.6), 'attack', 21)
 
 # ---------- экспорт ----------
 rig.animation_data.action = None
@@ -201,4 +225,4 @@ for o in meshes:
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', use_selection=True, export_image_format='JPEG',
                           export_animations=True, export_animation_mode='ACTIONS', export_yup=True)
-print('GOBLIN_OK', OUT_GLB)
+print('MESHY_OK', OUT_GLB)

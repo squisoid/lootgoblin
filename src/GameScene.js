@@ -38,6 +38,7 @@ export class GameScene extends Phaser.Scene {
     this.tot = R.totals(this.bag);
     this.setStage(R.stage(this.bagVolume()));
 
+    this.lootTotal = L.loot.length;
     L.loot.forEach(({ type, col, row }, id) => {
       const origin = center(col, row);
       this.placeItem({ id, type, def: C.loot[type], origin, freeAt: 0 }, origin.x, origin.y, false);
@@ -154,6 +155,10 @@ export class GameScene extends Phaser.Scene {
     const k = this.keys, body = this.goblin.body, g = body.center, fps = this.physics.world.fps;
     let ix = k.D.isDown - k.A.isDown, iy = k.S.isDown - k.W.isDown;
     if (!ix && !iy) { ix = touch.x; iy = touch.y; }   // джойстик, если клавиши не нажаты
+    if (world.chase.on && (ix || iy)) {   // вид из-за спины: W вперёд от камеры, A/D вбок
+      const a = world.chase.yaw, fw = -iy, rt = ix;
+      [ix, iy] = [fw * Math.cos(a) - rt * Math.sin(a), fw * Math.sin(a) + rt * Math.cos(a)];
+    }
     if (ix || iy) this.facing = Math.atan2(iy, ix);
     const strong = this.t < this.strongUntil, fast = this.t < this.fastUntil, w = this.tot.weight;
     this.k = R.speedFactor(w, strong);
