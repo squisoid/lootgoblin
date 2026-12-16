@@ -152,7 +152,13 @@ const loadModel = async path => {
   gltf.scene.traverse(o => { if (o.isMesh) map ??= o.material.map; });
   return { gltf, map, height: new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3()).y };
 };
-const [goblinGltf, guardGltf] = await Promise.all([loadModel('assets/goblin.glb'), loadModel('assets/guard.glb')]);
+const [goblinGltf, guardGltf, runnerGltf] = await Promise.all(['goblin', 'guard', 'runner'].map(n => loadModel(`assets/${n}.glb`)));
+const enemyGltf = { guard: guardGltf, runner: runnerGltf };
+// мешок из Meshy, ужатый tools/sack.py: вписан в шар радиуса 1, как прежний шар мешка. Нет файла: остаётся шар
+const sackGltf = await loadModel('assets/sack.glb');
+let sackGeo = sphere, sackMat = null;
+sackGltf?.gltf.scene.traverse(o => { if (o.isMesh) sackGeo = o.geometry.clone().rotateY(-Math.PI / 2); });   // заплатками назад, от гоблина
+if (sackGltf) sackMat = new THREE.MeshLambertMaterial({ map: sackGltf.map, color: new THREE.Color().setScalar(V.gltfBright) });   // шустрик: кобольд, скелет поставлен в Blender (tools/rig_kobold.py)
 // материал с текстурой модели; свой у каждого персонажа: кожа светится под бонусами, страж вспыхивает на замахе
 const gltfSkin = (model = goblinGltf) => new THREE.MeshLambertMaterial({ map: model.map, color: new THREE.Color().setScalar(V.gltfBright) });
 // material: один материал на всё (рентген), иначе skin
@@ -482,16 +488,20 @@ export class World3D {
     const skin = goblinGltf ? gltfSkin() : lambert(COL.goblin);   // своя: светится под бонусами
     const model = goblinGltf ? goblinFromGltf(skin) : Chars.buildGoblin({ ...charMats, skin });
     ownMaterial(model, skin);
-    const bag = new THREE.Mesh(sphere, mats.bag), knot = new THREE.Mesh(gem, mats.bag);
-    knot.position.y = 1;   // узел мешка, растёт вместе с ним
-    knot.scale.set(V.bag.knot, V.bag.knot * 1.6, V.bag.knot);
-    bag.add(knot);
-    bag.castShadow = knot.castShadow = true;
+    const bag = new THREE.Mesh(sackGeo, sackMat ?? mats.bag);
+    bag.castShadow = true;
+    if (!sackMat) {   // у шара свой узел, у модели мешка верёвка уже есть
+      const knot = new THREE.Mesh(gem, mats.bag);
+      knot.position.y = 1;   // узел мешка, растёт вместе с ним
+      knot.scale.set(V.bag.knot, V.bag.knot * 1.6, V.bag.knot);
+      knot.castShadow = true;
+      bag.add(knot);
+    }
     // «рентген»: силуэт виден только там, где гоблина закрывает стена.
     // Порядок: уровень (0), силуэт (1), сам гоблин (2), иначе силуэт просвечивает сквозь собственный мешок
     // renderOrder у группы задаёт порядок всем мешам внутри (groupOrder в Three), поэтому две группы:
     // силуэт (1) целиком раньше гоблина с мешком и добычей (2)
-    const ghost = goblinGltf ? goblinFromGltf(null, mats.xray) : Chars.withMaterial(Chars.buildGoblin, mats.xray), xBag = new THREE.Mesh(sphere, mats.xray);
+    const ghost = goblinGltf ? goblinFromGltf(null, mats.xray) : Chars.withMaterial(Chars.buildGoblin, mats.xray), xBag = new THREE.Mesh(sackGeo, mats.xray);
     const front = new THREE.Group(), back = new THREE.Group();
     Chars.setRenderOrder(ghost, 1);
     Chars.setRenderOrder(model, 2);
@@ -509,9 +519,9 @@ export class World3D {
 
   buildEnemy(e) {
     const group = new THREE.Group(), rig = new THREE.Group();
-    const gltf = e.type === 'guard' && guardGltf;
-    const main = gltf ? gltfSkin(guardGltf) : lambert(e.def.color);   // своя: вспыхивает на замахе
-    const model = gltf ? goblinFromGltf(main, null, guardGltf, V.guardHeight)
+    const gltf = enemyGltf[e.type];
+    const main = gltf ? gltfSkin(gltf) : lambert(e.def.color);   // своя: вспыхивает на замахе
+    const model = gltf ? goblinFromGltf(main, null, gltf, V.enemyHeight[e.type])
       : (e.type === 'guard' ? Chars.buildGuard : Chars.buildRunner)({ ...charMats, main });
     ownMaterial(model, main);
     rig.add(model.root);
@@ -758,7 +768,8 @@ export class World3D {
     // мешок растёт плавно по объёму, хитбокс при этом меняется ступенькой по стадии
     const B = V.bag, target = B.min + B.perVolume * Math.sqrt(g.tot.volume);
     gob.bagR += (target - gob.bagR) * Math.min(1, dt * B.grow);
-    const br = gob.bagR * (1 + J.bagPop * gob.pop), cy = br + B.lift;
+    // мешок висит на спине: центр на высоте лопаток, большой поднимается, чтобы не тащился по полу
+    const br = gob.bagR * (1 + J.bagPop * gob.pop), cy = Math.max(B.back, br * 0.9 + B.lift);
     let cx = -Chars.goblinBack - br * B.behind;
 
     // лаз. Мешок не проходит: гоблин влезает в щель, мешок упирается в столбы и сплющивается о них.
@@ -781,7 +792,7 @@ export class World3D {
     cx += gob.push * Math.max(0, (gob.edge ?? 0) - cx - br * (1 - HL.slim / 2));
     const squash = 1 - HL.slim * gob.push / 2, thin = Math.min(1, HL.gap / 2 / br);
     const sz = br * (1 + (1 - squash)) * (1 - gob.slim * (1 - thin)), sx = br * squash * (1 + gob.slim * (1 - thin));
-    for (const m of [gob.bag, gob.xBag]) { m.scale.set(sx, br, sz); m.position.set(cx, cy, 0); }
+    for (const m of [gob.bag, gob.xBag]) { m.scale.set(sx, br, sz); m.position.set(cx, cy, 0); m.rotation.z = B.tilt; }
 
     // из мешка торчат последние крупные предметы: видно, что внутри
     const shown = g.bag.filter(it => it.def.shape !== 'circle').slice(-B.maxItems);

@@ -1,7 +1,7 @@
 # Персонаж из Meshy (скелет Mixamo, без анимаций): добавляет клипы idle/run/heavy/hit/attack, ужимает текстуры,
 # пишет assets/<имя>.glb и превью.
 # Запуск: blender --background --factory-startup --python tools/goblin_meshy.py -- [имя] [папка для превью]
-# имя: goblin (по умолчанию) или guard. Исходник: assets/source/<имя>_meshy.glb
+# имя: goblin (по умолчанию), guard или runner (кобольд, скелет из tools/rig_kobold.py). Исходник: assets/source/<имя>_meshy.glb
 import bpy, sys, os, math
 from mathutils import Vector, Matrix, Euler
 
@@ -12,9 +12,9 @@ SRC = os.path.join(ROOT, 'assets', 'source', NAME + '_meshy.glb')
 OUT_GLB = os.path.join(ROOT, 'assets', NAME + '.glb')
 PREVIEW = argv[1] if len(argv) > 1 else os.path.join(ROOT, 'assets')
 # насколько ещё опустить руки: гоблин в A-позе (руки ~60° вниз), страж почти в T-позе (~22°)
-ARMS = {'goblin': 0, 'guard': 38}[NAME]
+ARMS = {'goblin': 0, 'guard': 38, 'runner': 60}[NAME]
 # у стража сначала опускаем руку (Y), потом машем (X): иначе мах вокруг X у руки вбок только крутит её
-ORDER = {'goblin': 'XYZ', 'guard': 'ZYX'}[NAME]
+ORDER = {'goblin': 'XYZ', 'guard': 'ZYX', 'runner': 'ZYX'}[NAME]
 TEX = 1024   # сторона текстуры в игре: исходные 2048 весят мегабайты
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
