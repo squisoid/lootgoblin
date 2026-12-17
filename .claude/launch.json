@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lootgoblin",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-c", "import http.server as s; H = type('H', (s.SimpleHTTPRequestHandler,), {'end_headers': lambda self: (self.send_header('Cache-Control', 'no-store'), s.SimpleHTTPRequestHandler.end_headers(self))}); s.ThreadingHTTPServer(('', 8123), H).serve_forever()"],
+      "port": 8123
+    }
+  ]
+}

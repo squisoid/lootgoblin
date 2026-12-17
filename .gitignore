@@ -1,3 +1,11 @@
-.claude/
 .impeccable/
 node_modules/
+
+# Claude Code Game Studios local state
+project.local.yaml
+CLAUDE.local.md
+production/session-logs/
+production/session-state/
+.claude/settings.local.json
+.claude/agent-memory/
+.claude/worktrees/
